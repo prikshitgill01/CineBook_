@@ -99,7 +99,14 @@
   margin: 0 0 10px;
 }
 
+.contact-error {
+  display: block;
+  color: #f87171;
+  font-size: 0.8rem;
+  margin-top: 6px;
+}
+
 .success-message p {
-  color: #888;
-  margin: 0;
+  color: #d1d5db;
+  margin: 0 0 20px;
 }

@@ -1,50 +1,83 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import movies from '../data/movies';
-import { selectFavouriteIds, removeFavourite } from '../store/favouritesSlice';
+import {
+  selectFavouriteIds,
+  selectFavouriteEntities,
+  cacheFavouriteMovie,
+  clearFavourites,
+} from '../store/favouritesSlice';
+import { getMovieDetails, normalizeMovie } from '../services/tmdbApi';
 import MovieGrid from '../components/MovieGrid';
+import { MovieSkeletonGrid } from '../components/common/StateFeedback';
 import './Favourites.css';
 
 function Favourites() {
   const dispatch = useDispatch();
   const favouriteIds = useSelector(selectFavouriteIds);
+  const favouriteEntities = useSelector(selectFavouriteEntities);
+  const [hydratedKey, setHydratedKey] = useState('');
 
-  // Match favourite IDs with movies dataset
-  const favouriteMovies = useMemo(() => {
-    return movies.filter((m) => favouriteIds.includes(m.id));
-  }, [favouriteIds]);
+  const missingIds = favouriteIds.filter((id) => !favouriteEntities[id]);
+  const missingKey = missingIds.join(',');
 
-  const handleClearAll = () => {
-    if (window.confirm('Are you sure you want to remove all movies from your favourites?')) {
-      favouriteIds.forEach((id) => dispatch(removeFavourite(id)));
-    }
-  };
+  // Hydrate any favourite IDs that do not yet have cached movie metadata
+  useEffect(() => {
+    if (missingIds.length === 0) return;
+
+    const controller = new AbortController();
+
+    Promise.allSettled(
+      missingIds.map(async (id) => {
+        const raw = await getMovieDetails(id, { signal: controller.signal });
+        return normalizeMovie(raw);
+      })
+    ).then((results) => {
+      if (controller.signal.aborted) return;
+      results.forEach((res) => {
+        if (res.status === 'fulfilled' && res.value) {
+          dispatch(cacheFavouriteMovie(res.value));
+        }
+      });
+      setHydratedKey(missingKey);
+    });
+
+    return () => controller.abort();
+  }, [missingIds, missingKey, dispatch]);
+
+  const favouriteMovies = favouriteIds.map((id) => favouriteEntities[id]).filter(Boolean);
+  const loadingMissing = missingIds.length > 0 && hydratedKey !== missingKey;
 
   return (
     <div className="favourites-page">
       <div className="favourites-container">
-        {/* Header */}
         <div className="favourites-header">
           <div>
             <h1>❤️ My Favourites Watchlist</h1>
             <p>Your handpicked collection of blockbusters. Ready for instant booking.</p>
           </div>
 
-          {favouriteMovies.length > 0 && (
-            <button className="clear-all-favs-btn" onClick={handleClearAll}>
+          {favouriteIds.length > 0 && (
+            <button
+              type="button"
+              className="clear-all-favs-btn"
+              onClick={() => dispatch(clearFavourites())}
+            >
               Clear All Favourites
             </button>
           )}
         </div>
 
-        {/* Favourites Grid or Empty State */}
-        {favouriteMovies.length === 0 ? (
+        {loadingMissing && favouriteMovies.length === 0 ? (
+          <MovieSkeletonGrid count={4} />
+        ) : favouriteMovies.length === 0 ? (
           <div className="empty-favourites-card">
-            <span className="empty-heart-icon">🤍</span>
+            <span className="empty-heart-icon" aria-hidden="true">
+              🤍
+            </span>
             <h2>Your Watchlist is Empty</h2>
             <p>
-              You haven't bookmarked any movies yet. Click the heart icon on any movie poster
+              You haven&apos;t bookmarked any movies yet. Click the heart icon on any movie poster
               to save it to your favourites.
             </p>
             <Link to="/movies" className="browse-btn">
@@ -60,4 +93,3 @@ function Favourites() {
 }
 
 export default Favourites;
-

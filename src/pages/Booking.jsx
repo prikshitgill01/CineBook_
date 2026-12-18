@@ -1,38 +1,39 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import movies from '../data/movies';
 import { useBooking } from '../hooks/useBooking';
+import { useMovieDetails } from '../hooks/useMovieDetails';
 import { selectBookedSeatsForSlot } from '../store/bookingSlice';
 import SeatSelector from '../components/SeatSelector';
 import BookingForm from '../components/BookingForm';
+import { PageLoader, ErrorState } from '../components/common/StateFeedback';
 import './Booking.css';
+
+const EMPTY_SEATS = [];
 
 function Booking() {
   const { id } = useParams();
-  const {
-    selectedMovie,
-    startBooking,
-    selectedDate,
-    selectedShowtime,
-  } = useBooking();
+  const [thumbError, setThumbError] = useState(false);
 
-  // Find movie
-  const movie = movies.find((m) => m.id === Number(id));
+  const { movie, loading, error, isNotFound, isConfigError, retry } = useMovieDetails(id);
 
-  // Initialize booking flow for this movie when component mounts or ID changes
+  const { selectedMovie, startBooking, selectedDate, selectedShowtime } = useBooking();
+
   useEffect(() => {
-    if (movie && (!selectedMovie || selectedMovie.id !== movie.id)) {
+    if (movie && (!selectedMovie || Number(selectedMovie.id) !== Number(movie.id))) {
       startBooking(movie);
     }
   }, [movie, selectedMovie, startBooking]);
 
-  // Query booked seats for this exact movie + date + showtime from Redux store!
   const bookedSeats = useSelector((state) =>
-    movie ? selectBookedSeatsForSlot(state, movie.id, selectedDate, selectedShowtime) : []
+    movie ? selectBookedSeatsForSlot(state, movie.id, selectedDate, selectedShowtime) : EMPTY_SEATS
   );
 
-  if (!movie) {
+  if (loading) {
+    return <PageLoader label="Loading showtimes and cinema seating..." />;
+  }
+
+  if (isNotFound) {
     return (
       <div className="booking-error-container">
         <h2>Movie Not Found</h2>
@@ -44,10 +45,24 @@ function Booking() {
     );
   }
 
+  if (error || !movie) {
+    return (
+      <div className="booking-page">
+        <ErrorState
+          title="Unable to Start Booking"
+          message={error || 'Could not load movie information from TMDB.'}
+          isConfigError={isConfigError}
+          onRetry={retry}
+        />
+      </div>
+    );
+  }
+
+  const vipPrice = Math.round((movie.price || 250) * 1.35);
+
   return (
     <div className="booking-page">
       <div className="booking-container">
-        {/* Breadcrumb Navigation */}
         <nav className="booking-breadcrumb" aria-label="Breadcrumb">
           <Link to="/">Home</Link>
           <span className="sep">/</span>
@@ -55,26 +70,38 @@ function Booking() {
           <span className="sep">/</span>
           <Link to={`/movies/${movie.id}`}>{movie.title}</Link>
           <span className="sep">/</span>
-          <span className="current">Seat & Ticket Booking</span>
+          <span className="current">Seat &amp; Ticket Booking</span>
         </nav>
 
-        {/* Header Movie Bar */}
         <div className="booking-movie-banner">
-          <img src={movie.image} alt={movie.title} className="banner-thumb" />
+          {movie.image && !thumbError ? (
+            <img
+              src={movie.image}
+              alt={`${movie.title} poster`}
+              className="banner-thumb"
+              onError={() => setThumbError(true)}
+            />
+          ) : (
+            <div className="banner-thumb placeholder-thumb" aria-hidden="true">
+              🎬
+            </div>
+          )}
           <div className="banner-info">
-            <span className="banner-badge">{movie.genre} • {movie.language}</span>
+            <span className="banner-badge">
+              {movie.genre} • {movie.language}
+            </span>
             <h1 className="banner-title">{movie.title}</h1>
             <div className="banner-meta">
               <span>⭐ {movie.rating}</span>
-              <span>⏱️ {movie.duration || '2h 30m'}</span>
-              <span>🎟️ Standard: ₹{movie.price || 250} • VIP: ₹{Math.round((movie.price || 250) * 1.35)}</span>
+              {movie.duration && <span>⏱️ {movie.duration}</span>}
+              <span>
+                🎟️ Standard: ₹{movie.price || 250} • VIP: ₹{vipPrice}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Two-Column Booking Layout */}
         <div className="booking-grid">
-          {/* Left Column: Interactive Cinema Seat Selection */}
           <div className="grid-left">
             <div className="column-card">
               <div className="card-header">
@@ -87,7 +114,6 @@ function Booking() {
             </div>
           </div>
 
-          {/* Right Column: Date, Showtime, Customer Details & Summary */}
           <div className="grid-right">
             <BookingForm movie={movie} />
           </div>

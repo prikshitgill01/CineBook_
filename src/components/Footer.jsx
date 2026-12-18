@@ -1,25 +1,24 @@
 import { Link } from 'react-router-dom';
 import './Footer.css';
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 function Footer() {
   return (
     <footer className="footer">
       <div className="footer-container">
-        {/* Footer columns using CSS Grid */}
         <div className="footer-grid">
-          {/* Brand */}
           <div className="footer-brand">
             <h3>🎬 CineBook</h3>
             <p>
-              Your modern platform for booking cinema tickets online. Select your favorite seats,
-              enjoy top blockbusters, and experience seamless theater entertainment.
+              Your modern platform for booking cinema tickets online. Discover live TMDB movies,
+              select your favorite seats, and enjoy seamless theater entertainment.
             </p>
             <div className="tech-stack-tag">
-              Built with React • Redux Toolkit • Context API • Vite
+              Built with React • Redux Toolkit • Context API • TMDB API • Vite
             </div>
           </div>
 
-          {/* Quick Links */}
           <div className="footer-column">
             <h4>Quick Links</h4>
             <ul>
@@ -30,7 +29,6 @@ function Footer() {
             </ul>
           </div>
 
-          {/* Information */}
           <div className="footer-column">
             <h4>Explore</h4>
             <ul>
@@ -41,21 +39,19 @@ function Footer() {
             </ul>
           </div>
 
-          {/* Academic Info */}
           <div className="footer-column">
-            <h4>College Evaluation</h4>
+            <h4>Project Highlights</h4>
             <ul>
-              <li><span className="footer-info-text">Course: React Front End</span></li>
-              <li><span className="footer-info-text">Milestone: Evaluation 2</span></li>
+              <li><span className="footer-info-text">Data Source: Live TMDB REST API</span></li>
+              <li><span className="footer-info-text">Milestone: Evaluation 3</span></li>
               <li><span className="footer-info-text">Architecture: Redux + Context</span></li>
-              <li><span className="footer-info-text">Persistence: LocalStorage</span></li>
+              <li><span className="footer-info-text">Testing: Vitest + RTL</span></li>
             </ul>
           </div>
         </div>
 
-        {/* Copyright */}
         <div className="footer-bottom">
-          <p>&copy; {new Date().getFullYear()} CineBook — Movie Ticket Booking System. All rights reserved.</p>
+          <p>&copy; {CURRENT_YEAR} CineBook — Movie Ticket Booking System. All rights reserved.</p>
         </div>
       </div>
     </footer>

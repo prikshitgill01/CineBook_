@@ -1,117 +1,141 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import BookingContext from './BookingContext';
+import {
+  calculateTicketPricing,
+  getTodayDateString,
+  MAX_SEATS_PER_BOOKING,
+} from '../utils/movieHelpers';
 
 export function BookingProvider({ children }) {
-  // Format today as YYYY-MM-DD
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  // Initialize today's date lazily to keep render pure
+  const [todayStr] = useState(() => getTodayDateString());
 
   // In-flight booking workflow state
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [selectedShowtime, setSelectedShowtime] = useState('');
   const [selectedSeats, setSelectedSeats] = useState([]);
+  const [seatLimitMessage, setSeatLimitMessage] = useState('');
   const [customerInfo, setCustomerInfo] = useState({
     fullName: '',
     email: '',
     phone: '',
   });
-  const [step, setStep] = useState(1); // Step 1: Seats & Show, Step 2: Info & Review, Step 3: Confirmation
+  const [step, setStep] = useState(1);
 
-  // Initialize booking session for a given movie
-  const startBooking = (movie, defaultShowtime = '') => {
-    setSelectedMovie(movie);
-    setSelectedDate(todayStr);
-    setSelectedShowtime(defaultShowtime || (movie?.showtimes ? movie.showtimes[0] : ''));
-    setSelectedSeats([]);
-    setStep(1);
-  };
+  const startBooking = useCallback(
+    (movie, defaultShowtime = '') => {
+      setSelectedMovie(movie);
+      setSelectedDate(todayStr);
+      setSelectedShowtime(defaultShowtime || (movie?.showtimes?.[0] ?? ''));
+      setSelectedSeats([]);
+      setSeatLimitMessage('');
+      setStep(1);
+    },
+    [todayStr]
+  );
 
   // Toggle seat selection (enforces max 8 seats per booking, prevents duplicates)
-  const toggleSeat = (seatId) => {
+  const toggleSeat = useCallback((seatId) => {
     setSelectedSeats((prevSeats) => {
       if (prevSeats.includes(seatId)) {
+        setSeatLimitMessage('');
         return prevSeats.filter((s) => s !== seatId);
       }
-      if (prevSeats.length >= 8) {
-        alert('You can select a maximum of 8 seats per booking.');
+      if (prevSeats.length >= MAX_SEATS_PER_BOOKING) {
+        setSeatLimitMessage(
+          `Maximum ${MAX_SEATS_PER_BOOKING} seats can be selected per booking.`
+        );
         return prevSeats;
       }
+      setSeatLimitMessage('');
       return [...prevSeats, seatId].sort();
     });
-  };
+  }, []);
 
-  // Clear chosen seats
-  const clearSeats = () => {
+  const clearSeats = useCallback(() => {
     setSelectedSeats([]);
-  };
+    setSeatLimitMessage('');
+  }, []);
 
-  // Update customer form fields
-  const updateCustomerInfo = (field, value) => {
+  const updateCustomerInfo = useCallback((field, value) => {
     setCustomerInfo((prev) => ({
       ...prev,
       [field]: value,
     }));
-  };
+  }, []);
 
-  // Reset entire booking session
-  const resetBooking = () => {
+  const resetBooking = useCallback(() => {
     setSelectedMovie(null);
     setSelectedDate(todayStr);
     setSelectedShowtime('');
     setSelectedSeats([]);
+    setSeatLimitMessage('');
     setCustomerInfo({ fullName: '', email: '', phone: '' });
     setStep(1);
-  };
+  }, [todayStr]);
 
-  // Pricing calculations
-  // Rows E & F are Premium / VIP (₹350), Rows A-D are Standard (₹250 or movie.price)
-  const calculatePricing = useMemo(() => {
-    const basePrice = selectedMovie?.price || 250;
-    let subtotal = 0;
+  // Clear selected seats if date or showtime changes so stale selections can't conflict
+  const handleDateChange = useCallback((nextDate) => {
+    setSelectedDate(nextDate);
+    setSelectedSeats([]);
+    setSeatLimitMessage('');
+  }, []);
 
-    selectedSeats.forEach((seat) => {
-      const row = seat.charAt(0);
-      if (row === 'E' || row === 'F') {
-        subtotal += Math.round(basePrice * 1.35); // 35% premium for VIP rows
-      } else {
-        subtotal += basePrice;
-      }
-    });
+  const handleShowtimeChange = useCallback((nextShowtime) => {
+    setSelectedShowtime(nextShowtime);
+    setSelectedSeats([]);
+    setSeatLimitMessage('');
+  }, []);
 
-    const convenienceFee = selectedSeats.length > 0 ? selectedSeats.length * 20 : 0;
-    const totalAmount = subtotal + convenienceFee;
+  const pricing = useMemo(
+    () => calculateTicketPricing(selectedMovie?.price || 250, selectedSeats),
+    [selectedMovie, selectedSeats]
+  );
 
-    return {
-      basePrice,
-      seatCount: selectedSeats.length,
-      subtotal,
-      convenienceFee,
-      totalAmount,
-    };
-  }, [selectedMovie, selectedSeats]);
-
-  const value = {
-    selectedMovie,
-    setSelectedMovie,
-    selectedDate,
-    setSelectedDate,
-    selectedShowtime,
-    setSelectedShowtime,
-    selectedSeats,
-    toggleSeat,
-    clearSeats,
-    customerInfo,
-    setCustomerInfo,
-    updateCustomerInfo,
-    step,
-    setStep,
-    startBooking,
-    resetBooking,
-    pricing: calculatePricing,
-  };
+  const value = useMemo(
+    () => ({
+      todayStr,
+      selectedMovie,
+      setSelectedMovie,
+      selectedDate,
+      setSelectedDate: handleDateChange,
+      selectedShowtime,
+      setSelectedShowtime: handleShowtimeChange,
+      selectedSeats,
+      seatLimitMessage,
+      toggleSeat,
+      clearSeats,
+      customerInfo,
+      setCustomerInfo,
+      updateCustomerInfo,
+      step,
+      setStep,
+      startBooking,
+      resetBooking,
+      pricing,
+    }),
+    [
+      todayStr,
+      selectedMovie,
+      selectedDate,
+      handleDateChange,
+      selectedShowtime,
+      handleShowtimeChange,
+      selectedSeats,
+      seatLimitMessage,
+      toggleSeat,
+      clearSeats,
+      customerInfo,
+      updateCustomerInfo,
+      step,
+      startBooking,
+      resetBooking,
+      pricing,
+    ]
+  );
 
   return <BookingContext.Provider value={value}>{children}</BookingContext.Provider>;
 }
 
 export default BookingProvider;
-

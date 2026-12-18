@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import movies from '../data/movies';
 import { toggleFavourite, selectIsFavourite } from '../store/favouritesSlice';
+import { useMovieDetails } from '../hooks/useMovieDetails';
 import MovieGrid from '../components/MovieGrid';
+import { PageLoader, ErrorState } from '../components/common/StateFeedback';
 import './MovieDetails.css';
 
 function MovieDetails() {
@@ -12,19 +13,28 @@ function MovieDetails() {
   const dispatch = useDispatch();
   const [imgError, setImgError] = useState(false);
 
-  // Find movie by ID (handle string vs number)
-  const movie = movies.find((m) => m.id === Number(id));
+  const { movie, loading, error, isNotFound, isConfigError, retry } = useMovieDetails(id);
 
-  // Redux selector for favourites
   const isFavourite = useSelector((state) => (movie ? selectIsFavourite(state, movie.id) : false));
 
-  // If movie does not exist
-  if (!movie) {
+  const handleToggleFavourite = useCallback(() => {
+    if (movie) {
+      dispatch(toggleFavourite(movie));
+    }
+  }, [dispatch, movie]);
+
+  if (loading) {
+    return <PageLoader label="Loading movie details from TMDB..." />;
+  }
+
+  if (isNotFound) {
     return (
       <div className="movie-not-found">
-        <span className="not-found-icon">🎬</span>
+        <span className="not-found-icon" aria-hidden="true">
+          🎬
+        </span>
         <h2>Movie Not Found</h2>
-        <p>The movie with identifier #{id} does not exist in our catalog.</p>
+        <p>The movie with identifier #{id} could not be found on TMDB.</p>
         <Link to="/movies" className="back-catalog-btn">
           Back to Movies Catalog
         </Link>
@@ -32,26 +42,34 @@ function MovieDetails() {
     );
   }
 
-  // Related movies from same genre (excluding current movie)
-  const relatedMovies = movies
-    .filter((m) => m.genre === movie.genre && m.id !== movie.id)
-    .slice(0, 4);
+  if (error || !movie) {
+    return (
+      <div className="movie-details-error-wrap">
+        <ErrorState
+          title="Could Not Load Movie Details"
+          message={error || 'Unable to fetch movie information from TMDB.'}
+          isConfigError={isConfigError}
+          onRetry={retry}
+        />
+      </div>
+    );
+  }
 
-  const handleToggleFavourite = () => {
-    dispatch(toggleFavourite(movie.id));
-  };
+  const heroBackdrop = movie.backdrop || movie.image;
+  const heroStyle = heroBackdrop
+    ? {
+        backgroundImage: `linear-gradient(to bottom, rgba(10, 10, 15, 0.5) 0%, rgba(10, 10, 15, 0.96) 90%), url(${heroBackdrop})`,
+      }
+    : {
+        background: 'linear-gradient(135deg, #17172b 0%, #0a0a0f 90%)',
+      };
+
+  const showPosterPlaceholder = imgError || !movie.image;
 
   return (
     <div className="movie-details-page">
-      {/* Hero Backdrop Banner */}
-      <div
-        className="details-hero"
-        style={{
-          backgroundImage: `linear-gradient(to bottom, rgba(10, 10, 15, 0.45) 0%, rgba(10, 10, 15, 0.95) 90%), url(${movie.backdrop || movie.image})`,
-        }}
-      >
+      <div className="details-hero" style={heroStyle}>
         <div className="hero-inner-container">
-          {/* Breadcrumb Navigation */}
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <Link to="/">Home</Link>
             <span className="breadcrumb-separator">/</span>
@@ -61,32 +79,37 @@ function MovieDetails() {
           </nav>
 
           <div className="details-header-grid">
-            {/* Poster Card */}
             <div className="details-poster-wrap">
-              {imgError ? (
+              {showPosterPlaceholder ? (
                 <div className="details-poster placeholder">
-                  <span className="emoji">🎬</span>
+                  <span className="emoji" aria-hidden="true">
+                    🎬
+                  </span>
                   <span>{movie.title}</span>
                 </div>
               ) : (
                 <img
                   src={movie.image}
-                  alt={movie.title}
+                  alt={`${movie.title} poster`}
                   className="details-poster"
                   onError={() => setImgError(true)}
                 />
               )}
             </div>
 
-            {/* Movie Meta Information */}
             <div className="details-info-column">
               <div className="badges-row">
-                <span className="genre-pill">{movie.genre}</span>
+                {(movie.genres?.length ? movie.genres.slice(0, 3) : [movie.genre]).map((g) => (
+                  <span key={g} className="genre-pill">
+                    {g}
+                  </span>
+                ))}
                 {movie.ageRating && <span className="age-pill">{movie.ageRating}</span>}
                 <span className="lang-pill">🗣️ {movie.language}</span>
               </div>
 
               <h1 className="movie-title">{movie.title}</h1>
+              {movie.tagline && <p className="movie-tagline">&ldquo;{movie.tagline}&rdquo;</p>}
 
               <div className="meta-stats-row">
                 <span className="meta-stat rating">⭐ {movie.rating} / 10</span>
@@ -95,9 +118,9 @@ function MovieDetails() {
                 <span className="meta-stat price-badge">🎟️ From ₹{movie.price || 250}</span>
               </div>
 
-              {/* Action Buttons */}
               <div className="cta-actions-row">
                 <button
+                  type="button"
                   className="book-tickets-btn"
                   onClick={() => navigate(`/booking/${movie.id}`)}
                 >
@@ -105,21 +128,20 @@ function MovieDetails() {
                 </button>
 
                 <button
+                  type="button"
                   className={`fav-toggle-btn ${isFavourite ? 'active' : ''}`}
                   onClick={handleToggleFavourite}
-                  title={isFavourite ? 'Remove from Favourites' : 'Add to Favourites'}
+                  aria-pressed={isFavourite}
                 >
                   {isFavourite ? '❤️ In Favourites' : '🤍 Add to Favourites'}
                 </button>
               </div>
 
-              {/* Synopsis */}
               <div className="synopsis-box">
                 <h3>Synopsis</h3>
-                <p>{movie.description || 'Experience this unforgettable cinematic masterpiece exclusively on CineBook screens.'}</p>
+                <p>{movie.description}</p>
               </div>
 
-              {/* Cast & Crew Info */}
               <div className="credits-section">
                 {movie.director && (
                   <div className="credit-row">
@@ -159,19 +181,17 @@ function MovieDetails() {
         </div>
       </div>
 
-      {/* Related Movies Section */}
-      {relatedMovies.length > 0 && (
-        <div className="related-movies-container">
+      {movie.similar && movie.similar.length > 0 && (
+        <section className="related-movies-container" aria-label="Recommended Movies">
           <div className="related-header">
-            <h2>More {movie.genre} Blockbusters</h2>
-            <p>You might also love these titles</p>
+            <h2>Recommended Similar Movies</h2>
+            <p>More titles you may enjoy based on {movie.title}</p>
           </div>
-          <MovieGrid movies={relatedMovies} />
-        </div>
+          <MovieGrid movies={movie.similar} />
+        </section>
       )}
     </div>
   );
 }
 
 export default MovieDetails;
-

@@ -1,32 +1,6 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, createSelector } from '@reduxjs/toolkit';
 
-// Sample initial booking for demonstration on first load
-const sampleInitialBookings = [
-  {
-    id: 'booking_sample_1',
-    reference: 'CB-742918',
-    movieId: 1,
-    movieTitle: 'Interstellar',
-    moviePoster: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
-    genre: 'Sci-Fi',
-    language: 'English',
-    date: new Date(Date.now() + 86400000).toISOString().split('T')[0], // Tomorrow
-    showtime: '06:00 PM',
-    seats: ['D4', 'D5'],
-    seatCount: 2,
-    ticketPrice: 250,
-    subtotal: 500,
-    convenienceFee: 40,
-    totalAmount: 540,
-    customer: {
-      name: 'John Doe',
-      email: 'john.doe@example.com',
-      phone: '9876543210',
-    },
-    status: 'CONFIRMED', // 'CONFIRMED' or 'CANCELLED'
-    createdAt: new Date().toISOString(),
-  },
-];
+const STORAGE_KEY = 'cinebook_bookings';
 
 // Safe localStorage helpers
 const getStorageItem = (key, fallback) => {
@@ -51,83 +25,118 @@ const setStorageItem = (key, value) => {
   }
 };
 
-// Seed booked seats for realistic cinema demonstration
-const defaultBookedSeatsPerSlot = {
-  defaultOccupied: ['A2', 'A3', 'C7', 'C8', 'F4', 'F5'],
+// Baseline cinema seats occupied for realistic hall demonstration
+const DEFAULT_OCCUPIED_SEATS = ['A2', 'A3', 'C7', 'C8', 'F4', 'F5'];
+
+const hasBookingConflict = (bookings, candidate) => {
+  if (!candidate || !Array.isArray(candidate.seats) || candidate.seats.length === 0) {
+    return true;
+  }
+
+  const candidateSeats = new Set(candidate.seats);
+
+  return bookings.some((existing) => {
+    if (existing.id === candidate.id || existing.reference === candidate.reference) {
+      return true;
+    }
+    if (existing.status !== 'CONFIRMED') return false;
+
+    const sameShow =
+      Number(existing.movieId) === Number(candidate.movieId) &&
+      existing.date === candidate.date &&
+      existing.showtime === candidate.showtime;
+
+    if (!sameShow) return false;
+
+    return Array.isArray(existing.seats) && existing.seats.some((seat) => candidateSeats.has(seat));
+  });
 };
 
 const initialState = {
-  bookings: getStorageItem('cinebook_bookings', sampleInitialBookings),
+  bookings: getStorageItem(STORAGE_KEY, []),
 };
 
 export const bookingSlice = createSlice({
   name: 'bookings',
   initialState,
   reducers: {
-    // Add a newly confirmed booking
+    // Add a newly confirmed booking (prevents duplicates & seat conflicts)
     addBooking: (state, action) => {
-      // Redux Toolkit uses Immer under the hood for immutable state updates
-      state.bookings.unshift(action.payload);
-      setStorageItem('cinebook_bookings', state.bookings);
+      const payload = action.payload;
+      if (hasBookingConflict(state.bookings, payload)) {
+        return;
+      }
+      state.bookings.unshift(payload);
+      setStorageItem(STORAGE_KEY, state.bookings);
     },
-    // Cancel an existing booking
+    // Cancel an existing booking (releases its seats immediately)
     cancelBooking: (state, action) => {
       const bookingId = action.payload;
       const target = state.bookings.find(
         (b) => b.id === bookingId || b.reference === bookingId
       );
-      if (target) {
+      if (target && target.status !== 'CANCELLED') {
         target.status = 'CANCELLED';
         target.cancelledAt = new Date().toISOString();
-        setStorageItem('cinebook_bookings', state.bookings);
+        setStorageItem(STORAGE_KEY, state.bookings);
       }
+    },
+    clearAllBookings: (state) => {
+      state.bookings = [];
+      setStorageItem(STORAGE_KEY, state.bookings);
     },
   },
 });
 
-export const { addBooking, cancelBooking } = bookingSlice.actions;
+export const { addBooking, cancelBooking, clearAllBookings } = bookingSlice.actions;
 
 // Selectors
 export const selectAllBookings = (state) => state.bookings.bookings;
 
-export const selectActiveBookings = (state) =>
-  state.bookings.bookings.filter((b) => b.status === 'CONFIRMED');
+export const selectActiveBookings = createSelector([selectAllBookings], (bookings) =>
+  bookings.filter((b) => b.status === 'CONFIRMED')
+);
+
+export const selectCancelledBookings = createSelector([selectAllBookings], (bookings) =>
+  bookings.filter((b) => b.status === 'CANCELLED')
+);
 
 export const selectBookingById = (state, bookingId) =>
   state.bookings.bookings.find((b) => b.id === bookingId || b.reference === bookingId);
 
 /**
- * Returns the set of all occupied/booked seats for a given movie, date, and showtime.
- * Dynamically includes:
- * 1. Default baseline occupied seats for cinema realism.
- * 2. Seats from all CONFIRMED bookings for this exact slot.
- * If a booking was CANCELLED, its seats are immediately freed up!
+ * Returns all occupied/booked seats for a given movie, date, and showtime.
+ * Cancelled bookings immediately release their seats back to availability.
  */
-export const selectBookedSeatsForSlot = (state, movieId, date, showtime) => {
-  const baseOccupied = new Set(defaultBookedSeatsPerSlot.defaultOccupied);
+export const selectBookedSeatsForSlot = createSelector(
+  [
+    selectAllBookings,
+    (_state, movieId) => Number(movieId),
+    (_state, _movieId, date) => date,
+    (_state, _movieId, _date, showtime) => showtime,
+  ],
+  (bookings, numMovieId, date, showtime) => {
+    const occupied = new Set(DEFAULT_OCCUPIED_SEATS);
 
-  if (!movieId || !date || !showtime) {
-    return Array.from(baseOccupied);
-  }
-
-  const numMovieId = Number(movieId);
-
-  // Find all active (CONFIRMED) bookings matching this movie, date, and showtime
-  state.bookings.bookings.forEach((b) => {
-    if (
-      Number(b.movieId) === numMovieId &&
-      b.date === date &&
-      b.showtime === showtime &&
-      b.status === 'CONFIRMED'
-    ) {
-      if (Array.isArray(b.seats)) {
-        b.seats.forEach((seat) => baseOccupied.add(seat));
-      }
+    if (!numMovieId || !date || !showtime) {
+      return Array.from(occupied);
     }
-  });
 
-  return Array.from(baseOccupied);
-};
+    bookings.forEach((b) => {
+      if (
+        Number(b.movieId) === numMovieId &&
+        b.date === date &&
+        b.showtime === showtime &&
+        b.status === 'CONFIRMED'
+      ) {
+        if (Array.isArray(b.seats)) {
+          b.seats.forEach((seat) => occupied.add(seat));
+        }
+      }
+    });
+
+    return Array.from(occupied);
+  }
+);
 
 export default bookingSlice.reducer;
-

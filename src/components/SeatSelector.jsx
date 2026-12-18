@@ -1,28 +1,23 @@
 import { useBooking } from '../hooks/useBooking';
+import { isVipSeat } from '../utils/movieHelpers';
 import './SeatSelector.css';
 
-// Rows configuration
 const ROWS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const SEATS_PER_ROW = 8;
 
 function SeatSelector({ bookedSeats = [] }) {
-  const { selectedSeats, toggleSeat, pricing } = useBooking();
-
-  // Helper to determine if a seat is Premium (Rows E & F)
-  const isPremiumRow = (row) => row === 'E' || row === 'F';
+  const { selectedSeats, toggleSeat, pricing, seatLimitMessage } = useBooking();
 
   return (
     <div className="seat-selector-container">
-      {/* Cinema Screen Curved Banner */}
       <div className="screen-container">
         <div className="curved-screen"></div>
         <p className="screen-label">SCREEN THIS WAY</p>
       </div>
 
-      {/* Seating Grid */}
       <div className="seating-grid" role="group" aria-label="Cinema Seat Selection">
         {ROWS.map((row) => {
-          const isVip = isPremiumRow(row);
+          const isVip = isVipSeat(row);
           return (
             <div key={row} className="seat-row">
               <span className="row-label left">{row}</span>
@@ -46,6 +41,7 @@ function SeatSelector({ bookedSeats = [] }) {
                       type="button"
                       className={seatClass}
                       disabled={isBooked}
+                      aria-pressed={isSelected}
                       onClick={() => toggleSeat(seatId)}
                       aria-label={`Seat ${seatId} ${isVip ? 'VIP' : 'Standard'} ${
                         isBooked ? 'Booked' : isSelected ? 'Selected' : 'Available'
@@ -53,7 +49,11 @@ function SeatSelector({ bookedSeats = [] }) {
                       title={
                         isBooked
                           ? `Seat ${seatId} (Occupied)`
-                          : `Seat ${seatId} ${isVip ? '(VIP - ₹' + Math.round(pricing.basePrice * 1.35) + ')' : '(Standard - ₹' + pricing.basePrice + ')'}`
+                          : `Seat ${seatId} ${
+                              isVip
+                                ? `(VIP - ₹${pricing.vipPrice})`
+                                : `(Standard - ₹${pricing.basePrice})`
+                            }`
                       }
                     >
                       {seatNumber}
@@ -68,15 +68,20 @@ function SeatSelector({ bookedSeats = [] }) {
         })}
       </div>
 
-      {/* Visual Legend */}
+      {seatLimitMessage && (
+        <div className="seat-limit-alert" role="alert">
+          ⚠️ {seatLimitMessage}
+        </div>
+      )}
+
       <div className="seat-legend">
         <div className="legend-item">
           <span className="legend-seat available"></span>
-          <span>Available</span>
+          <span>Available (₹{pricing.basePrice})</span>
         </div>
         <div className="legend-item">
           <span className="legend-seat vip"></span>
-          <span>VIP (Rows E-F)</span>
+          <span>VIP Rows E–F (₹{pricing.vipPrice})</span>
         </div>
         <div className="legend-item">
           <span className="legend-seat selected"></span>
@@ -88,7 +93,6 @@ function SeatSelector({ bookedSeats = [] }) {
         </div>
       </div>
 
-      {/* Real-time selection summary bar */}
       <div className="selection-summary">
         <div className="selected-seats-info">
           <span className="summary-title">Selected Seats:</span>

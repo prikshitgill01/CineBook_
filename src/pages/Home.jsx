@@ -1,59 +1,72 @@
-import { useState } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import MovieGrid from '../components/MovieGrid';
-import movies from '../data/movies';
+import { MovieSkeletonGrid, ErrorState } from '../components/common/StateFeedback';
+import { useMovies } from '../hooks/useMovies';
+import { useDebounce } from '../hooks/useDebounce';
 import './Home.css';
 
 function Home() {
-  // State for search input
   const [searchTerm, setSearchTerm] = useState('');
+  const searchInputRef = useRef(null);
 
-  // Filter movies based on search term
-  const filteredMovies = movies.filter((movie) =>
-    movie.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    movie.genre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    movie.language.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  // Get featured movies (first 4)
-  const featuredMovies = movies.slice(0, 4);
-
-  // Get popular movies (sorted by rating, top 4)
-  const popularMovies = [...movies]
-    .sort((a, b) => b.rating - a.rating)
-    .slice(0, 4);
-
-  // Check if user is actively searching
+  const debouncedQuery = useDebounce(searchTerm, 400);
   const isSearching = searchTerm.trim().length > 0;
+  const isDebouncedSearching = debouncedQuery.trim().length > 0;
+
+  // Live TMDB API hooks
+  const nowPlaying = useMovies({
+    category: 'now_playing',
+    enabled: !isDebouncedSearching,
+  });
+
+  const topRated = useMovies({
+    category: 'top_rated',
+    enabled: !isDebouncedSearching,
+  });
+
+  const searchResults = useMovies({
+    query: debouncedQuery,
+    enabled: isDebouncedSearching,
+  });
+
+  const handleClearSearch = useCallback(() => {
+    setSearchTerm('');
+    searchInputRef.current?.focus();
+  }, []);
+
+  const featuredMovies = nowPlaying.movies.slice(0, 4);
+  const highestRatedMovies = topRated.movies.slice(0, 4);
 
   return (
     <div className="home-page">
-      {/* Hero Section */}
       <section className="hero-section">
         <div className="hero-overlay"></div>
         <div className="hero-content">
-          <div className="hero-badge">🎟️ The Ultimate Movie Experience</div>
+          <div className="hero-badge">🎟️ Powered by Live TMDB Cinema Data</div>
           <h1 className="hero-title">
             Your Next Cinema Experience <span>Starts Here</span>
           </h1>
           <p className="hero-subtitle">
-            Book tickets for the latest blockbusters, select your favorite cinema seats, and enjoy seamless showtimes.
+            Browse real-time blockbusters from TMDB, pick your preferred showtime, reserve VIP or
+            standard seats, and manage your e-tickets effortlessly.
           </p>
 
-          {/* Search bar */}
           <div className="search-container">
             <input
-              type="text"
+              ref={searchInputRef}
+              type="search"
               className="search-input"
-              placeholder="Search by title, genre (Sci-Fi, Action...) or language..."
+              placeholder="Search live TMDB movies (e.g. Inception, Avengers, Dune)..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               aria-label="Search movies"
             />
             {isSearching && (
               <button
+                type="button"
                 className="clear-search-btn"
-                onClick={() => setSearchTerm('')}
+                onClick={handleClearSearch}
                 aria-label="Clear search"
               >
                 ✕
@@ -66,57 +79,104 @@ function Home() {
         </div>
       </section>
 
-      {/* Main Container */}
       <div className="home-container">
-        {/* Search Results Section */}
+        {/* Live TMDB Search Results */}
         {isSearching && (
-          <section className="movies-section">
+          <section className="movies-section" aria-label="Search Results">
             <div className="section-header">
-              <h2>🔍 Search Results ({filteredMovies.length} found)</h2>
-              <button className="reset-btn" onClick={() => setSearchTerm('')}>
+              <div>
+                <h2>
+                  🔍 Search Results{' '}
+                  {!searchResults.loading && !searchResults.error
+                    ? `(${searchResults.movies.length} shown)`
+                    : ''}
+                </h2>
+                <p className="section-subtitle">
+                  Live results from TMDB for &ldquo;{searchTerm.trim()}&rdquo;
+                </p>
+              </div>
+              <button type="button" className="reset-btn" onClick={handleClearSearch}>
                 Clear Search
               </button>
             </div>
-            <MovieGrid
-              movies={filteredMovies}
-              emptyMessage={`No movies found matching "${searchTerm}". Try searching for Action, Sci-Fi, or Nolan.`}
-            />
+
+            {searchResults.loading || searchTerm.trim() !== debouncedQuery.trim() ? (
+              <MovieSkeletonGrid count={4} />
+            ) : searchResults.error ? (
+              <ErrorState
+                message={searchResults.error}
+                isConfigError={searchResults.isConfigError}
+                onRetry={searchResults.retry}
+              />
+            ) : (
+              <MovieGrid
+                movies={searchResults.movies.slice(0, 8)}
+                emptyMessage={`No movies found on TMDB matching "${debouncedQuery}". Try another title.`}
+              />
+            )}
           </section>
         )}
 
-        {/* Featured Movies Section */}
+        {/* Now Playing Section */}
         {!isSearching && (
-          <section className="movies-section">
+          <section className="movies-section" aria-label="Now Playing Movies">
             <div className="section-header">
               <div>
-                <h2>🔥 Now Showing & Featured</h2>
-                <p className="section-subtitle">Hand-picked blockbusters running in theaters today</p>
+                <h2>🔥 Now Playing in Theaters</h2>
+                <p className="section-subtitle">Current theatrical releases fetched live from TMDB</p>
               </div>
               <Link to="/movies" className="view-more-link">
                 View All &rarr;
               </Link>
             </div>
-            <MovieGrid movies={featuredMovies} />
+
+            {nowPlaying.loading ? (
+              <MovieSkeletonGrid count={4} />
+            ) : nowPlaying.error ? (
+              <ErrorState
+                message={nowPlaying.error}
+                isConfigError={nowPlaying.isConfigError}
+                onRetry={nowPlaying.retry}
+              />
+            ) : (
+              <MovieGrid
+                movies={featuredMovies}
+                emptyMessage="No now-playing movies returned by TMDB right now."
+              />
+            )}
           </section>
         )}
 
-        {/* Popular / Top Rated Movies Section */}
+        {/* Top Rated Section */}
         {!isSearching && (
-          <section className="movies-section">
+          <section className="movies-section" aria-label="Top Rated Movies">
             <div className="section-header">
               <div>
-                <h2>⭐ Highest Rated Films</h2>
-                <p className="section-subtitle">Critically acclaimed cinema rated by global movie lovers</p>
+                <h2>⭐ Top Rated Cinema</h2>
+                <p className="section-subtitle">Critically acclaimed films from TMDB</p>
               </div>
               <Link to="/movies" className="view-more-link">
                 View All &rarr;
               </Link>
             </div>
-            <MovieGrid movies={popularMovies} />
+
+            {topRated.loading ? (
+              <MovieSkeletonGrid count={4} />
+            ) : topRated.error ? (
+              <ErrorState
+                message={topRated.error}
+                isConfigError={topRated.isConfigError}
+                onRetry={topRated.retry}
+              />
+            ) : (
+              <MovieGrid
+                movies={highestRatedMovies}
+                emptyMessage="No top-rated movies returned by TMDB right now."
+              />
+            )}
           </section>
         )}
 
-        {/* Why CineBook Feature Highlights */}
         <section className="features-section">
           <div className="features-header">
             <h2>Why Book With CineBook?</h2>
@@ -125,25 +185,25 @@ function Home() {
 
           <div className="features-grid">
             <div className="feature-card">
-              <span className="feature-icon">💺</span>
+              <span className="feature-icon" aria-hidden="true">💺</span>
               <h3>Interactive Cinema Seating</h3>
               <p>Pick standard or VIP reclining seats in real-time with visual occupancy maps.</p>
             </div>
 
             <div className="feature-card">
-              <span className="feature-icon">⚡</span>
+              <span className="feature-icon" aria-hidden="true">⚡</span>
               <h3>Instant E-Tickets</h3>
               <p>Receive an instant booking reference and access your ticket history anytime.</p>
             </div>
 
             <div className="feature-card">
-              <span className="feature-icon">🔄</span>
+              <span className="feature-icon" aria-hidden="true">🔄</span>
               <h3>Easy Cancellation</h3>
-              <p>Plans changed? Cancel confirmed tickets with a single click and release seats.</p>
+              <p>Plans changed? Cancel confirmed tickets with one click and release seats immediately.</p>
             </div>
 
             <div className="feature-card">
-              <span className="feature-icon">❤️</span>
+              <span className="feature-icon" aria-hidden="true">❤️</span>
               <h3>Save Favourites</h3>
               <p>Bookmark movies you love to your personal watchlist with persistent storage.</p>
             </div>

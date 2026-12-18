@@ -54,6 +54,15 @@
   object-fit: cover;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.15);
+  flex-shrink: 0;
+}
+
+.banner-thumb.placeholder-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #1e1e30;
+  font-size: 1.8rem;
 }
 
 .banner-info {

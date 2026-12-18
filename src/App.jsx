@@ -1,24 +1,23 @@
-import { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
-import Navbar from './components/Navbar';
-import Footer from './components/Footer';
-
-// Pages
-import Home from './pages/Home';
-import Movies from './pages/Movies';
-import MovieDetails from './pages/MovieDetails';
-import Booking from './pages/Booking';
-import MyBookings from './pages/MyBookings';
-import Favourites from './pages/Favourites';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import NotFound from './pages/NotFound';
-
+import { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import MainLayout from './components/layout/MainLayout';
+import ProtectedRoute from './components/common/ProtectedRoute';
+import { PageLoader } from './components/common/StateFeedback';
 import './App.css';
 
-// Scroll to top helper on route change
+// Lazy-loaded route pages for optimal code splitting
+const Home = lazy(() => import('./pages/Home'));
+const Movies = lazy(() => import('./pages/Movies'));
+const MovieDetails = lazy(() => import('./pages/MovieDetails'));
+const Booking = lazy(() => import('./pages/Booking'));
+const MyBookings = lazy(() => import('./pages/MyBookings'));
+const Favourites = lazy(() => import('./pages/Favourites'));
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const About = lazy(() => import('./pages/About'));
+const Contact = lazy(() => import('./pages/Contact'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+
 function ScrollToTop() {
   const { pathname } = useLocation();
 
@@ -29,34 +28,55 @@ function ScrollToTop() {
   return null;
 }
 
+export function AppRoutes() {
+  return (
+    <Suspense fallback={<PageLoader label="Loading page..." />}>
+      <Routes>
+        <Route element={<MainLayout />}>
+          {/* Public Catalog & Informational Routes */}
+          <Route path="/" element={<Home />} />
+          <Route path="/home" element={<Navigate to="/" replace />} />
+          <Route path="/movies" element={<Movies />} />
+          <Route path="/movies/:id" element={<MovieDetails />} />
+          <Route path="/favourites" element={<Favourites />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/contact" element={<Contact />} />
+
+          {/* Protected Booking & Ticket Management Routes */}
+          <Route
+            path="/booking/:id"
+            element={
+              <ProtectedRoute>
+                <Booking />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/my-bookings"
+            element={
+              <ProtectedRoute>
+                <MyBookings />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Authentication Routes */}
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+
+          {/* 404 Catch-All Route */}
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
+
 function App() {
   return (
     <Router>
       <ScrollToTop />
-      <div className="app">
-        <Navbar />
-        <main className="main-content">
-          <Routes>
-            {/* Core Evaluation Pages */}
-            <Route path="/" element={<Home />} />
-            <Route path="/movies" element={<Movies />} />
-            <Route path="/movies/:id" element={<MovieDetails />} />
-            <Route path="/booking/:id" element={<Booking />} />
-            <Route path="/my-bookings" element={<MyBookings />} />
-            <Route path="/favourites" element={<Favourites />} />
-
-            {/* Auth & Support Pages */}
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/contact" element={<Contact />} />
-
-            {/* 404 Catch-All Page */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </main>
-        <Footer />
-      </div>
+      <AppRoutes />
     </Router>
   );
 }

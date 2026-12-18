@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { selectFavouriteIds } from '../store/favouritesSlice';
 import { selectActiveBookings } from '../store/bookingSlice';
@@ -8,106 +8,116 @@ import './Navbar.css';
 
 function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const navigate = useNavigate();
 
-  // Redux state selectors for real-time counters
   const favouriteIds = useSelector(selectFavouriteIds);
   const activeBookings = useSelector(selectActiveBookings);
-
-  // Auth context for login/logout state
   const { user, isAuthenticated, logout } = useAuth();
 
-  const closeMenu = () => setIsMenuOpen(false);
+  const closeMenu = useCallback(() => setIsMenuOpen(false), []);
 
-  const handleLogout = () => {
+  const handleToggleMenu = useCallback(() => {
+    setIsMenuOpen((prev) => !prev);
+  }, []);
+
+  const handleLogout = useCallback(() => {
     logout();
     closeMenu();
-    navigate('/');
-  };
+  }, [logout, closeMenu]);
 
   return (
-    <nav className="navbar" aria-label="Main Navigation">
-      <div className="navbar-container">
-        {/* Brand Logo */}
-        <Link to="/" className="navbar-logo" onClick={closeMenu}>
-          <span className="logo-icon" role="img" aria-label="movie camera">🎬</span>
-          <span className="logo-text">CineBook</span>
-        </Link>
+    <header>
+      <nav className="navbar" aria-label="Main Navigation">
+        <div className="navbar-container">
+          <Link to="/" className="navbar-logo" onClick={closeMenu}>
+            <span className="logo-icon" role="img" aria-label="movie camera">
+              🎬
+            </span>
+            <span className="logo-text">CineBook</span>
+          </Link>
 
-        {/* Mobile menu toggle button */}
-        <button
-          className="menu-toggle"
-          onClick={() => setIsMenuOpen(!isMenuOpen)}
-          aria-expanded={isMenuOpen}
-          aria-label="Toggle navigation menu"
-        >
-          {isMenuOpen ? '✕' : '☰'}
-        </button>
+          <button
+            type="button"
+            className="menu-toggle"
+            onClick={handleToggleMenu}
+            aria-expanded={isMenuOpen}
+            aria-controls="primary-navigation"
+            aria-label="Toggle navigation menu"
+          >
+            {isMenuOpen ? '✕' : '☰'}
+          </button>
 
-        {/* Navigation links */}
-        <ul className={`nav-links ${isMenuOpen ? 'active' : ''}`}>
-          <li>
-            <NavLink to="/" end onClick={closeMenu}>
-              Home
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/movies" onClick={closeMenu}>
-              Movies
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/favourites" onClick={closeMenu} className="badge-link">
-              Favourites
-              {favouriteIds.length > 0 && (
-                <span className="nav-badge" title={`${favouriteIds.length} favourites`}>
-                  {favouriteIds.length}
-                </span>
-              )}
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/my-bookings" onClick={closeMenu} className="badge-link">
-              My Bookings
-              {activeBookings.length > 0 && (
-                <span className="nav-badge count-active" title={`${activeBookings.length} active bookings`}>
-                  {activeBookings.length}
-                </span>
-              )}
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/about" onClick={closeMenu}>
-              About
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/contact" onClick={closeMenu}>
-              Contact
-            </NavLink>
-          </li>
-
-          {/* User Profile or Login */}
-          {isAuthenticated ? (
-            <li className="user-nav-item">
-              <span className="user-greeting" title={user.email}>
-                👤 {user.name}
-              </span>
-              <button className="logout-btn" onClick={handleLogout}>
-                Logout
-              </button>
-            </li>
-          ) : (
+          <ul id="primary-navigation" className={`nav-links ${isMenuOpen ? 'active' : ''}`}>
             <li>
-              <NavLink to="/login" className="login-btn" onClick={closeMenu}>
-                Login
-              </NavLink>
+              <NavLinkWithClose to="/" end onClick={closeMenu}>
+                Home
+              </NavLinkWithClose>
             </li>
-          )}
-        </ul>
-      </div>
-    </nav>
+            <li>
+              <NavLinkWithClose to="/movies" onClick={closeMenu}>
+                Movies
+              </NavLinkWithClose>
+            </li>
+            <li>
+              <NavLinkWithClose to="/favourites" onClick={closeMenu} className="badge-link">
+                Favourites
+                {favouriteIds.length > 0 && (
+                  <span className="nav-badge" title={`${favouriteIds.length} favourites`}>
+                    {favouriteIds.length}
+                  </span>
+                )}
+              </NavLinkWithClose>
+            </li>
+            <li>
+              <NavLinkWithClose to="/my-bookings" onClick={closeMenu} className="badge-link">
+                My Bookings
+                {activeBookings.length > 0 && (
+                  <span
+                    className="nav-badge count-active"
+                    title={`${activeBookings.length} active bookings`}
+                  >
+                    {activeBookings.length}
+                  </span>
+                )}
+              </NavLinkWithClose>
+            </li>
+            <li>
+              <NavLinkWithClose to="/about" onClick={closeMenu}>
+                About
+              </NavLinkWithClose>
+            </li>
+            <li>
+              <NavLinkWithClose to="/contact" onClick={closeMenu}>
+                Contact
+              </NavLinkWithClose>
+            </li>
+
+            {isAuthenticated ? (
+              <li className="user-nav-item">
+                <span className="user-greeting" title={user?.email}>
+                  👤 {user?.name}
+                </span>
+                <button type="button" className="logout-btn" onClick={handleLogout}>
+                  Logout
+                </button>
+              </li>
+            ) : (
+              <li>
+                <NavLinkWithClose to="/login" className="login-btn" onClick={closeMenu}>
+                  Login
+                </NavLinkWithClose>
+              </li>
+            )}
+          </ul>
+        </div>
+      </nav>
+    </header>
   );
+}
+
+import { NavLink } from 'react-router-dom';
+
+function NavLinkWithClose({ children, ...props }) {
+  return <NavLink {...props}>{children}</NavLink>;
 }
 
 export default Navbar;

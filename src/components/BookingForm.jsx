@@ -1,16 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useBooking } from '../hooks/useBooking';
 import { useAuth } from '../hooks/useAuth';
-import { addBooking } from '../store/bookingSlice';
+import { addBooking, selectBookedSeatsForSlot } from '../store/bookingSlice';
+import { validateBookingForm, normalizeIndianPhone } from '../utils/validation';
+import { validateSeatSelection, generateBookingReference } from '../utils/movieHelpers';
 import './BookingForm.css';
+
+const EMPTY_SEATS = [];
 
 function BookingForm({ movie }) {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { user } = useAuth();
   const {
+    todayStr,
     selectedDate,
     setSelectedDate,
     selectedShowtime,
@@ -23,10 +28,17 @@ function BookingForm({ movie }) {
     resetBooking,
   } = useBooking();
 
-  // Format today's date YYYY-MM-DD for min date attribute
-  const todayStr = new Date().toISOString().split('T')[0];
+  const bookedSeats = useSelector((state) =>
+    movie ? selectBookedSeatsForSlot(state, movie.id, selectedDate, selectedShowtime) : EMPTY_SEATS
+  );
 
-  // Auto-populate customer info if logged in and not already filled
+  const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState(null);
+  const submissionLockRef = useRef(false);
+  const nameInputRef = useRef(null);
+
   useEffect(() => {
     if (user && !customerInfo.fullName && !customerInfo.email) {
       setCustomerInfo((prev) => ({
@@ -38,79 +50,49 @@ function BookingForm({ movie }) {
     }
   }, [user, customerInfo.fullName, customerInfo.email, setCustomerInfo]);
 
-  // Form errors state
-  const [errors, setErrors] = useState({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [confirmedBooking, setConfirmedBooking] = useState(null);
-
-  // Validate form fields
-  const validateForm = () => {
-    const newErrors = {};
-
-    // Validate Name
-    if (!customerInfo.fullName || customerInfo.fullName.trim().length < 2) {
-      newErrors.fullName = 'Please enter your full name (at least 2 characters).';
-    }
-
-    // Validate Email
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!customerInfo.email || !emailRegex.test(customerInfo.email.trim())) {
-      newErrors.email = 'Please enter a valid email address.';
-    }
-
-    // Validate Phone (10 digits)
-    const cleanedPhone = customerInfo.phone ? customerInfo.phone.replace(/[\s-]/g, '') : '';
-    if (!cleanedPhone || !/^\d{10}$/.test(cleanedPhone)) {
-      newErrors.phone = 'Please enter a valid 10-digit phone number.';
-    }
-
-    // Validate Date
-    if (!selectedDate) {
-      newErrors.date = 'Please select a booking date.';
-    } else if (selectedDate < todayStr) {
-      newErrors.date = 'Booking date cannot be in the past.';
-    }
-
-    // Validate Showtime
-    if (!selectedShowtime) {
-      newErrors.showtime = 'Please select a showtime.';
-    }
-
-    // Validate Seats
-    if (!selectedSeats || selectedSeats.length === 0) {
-      newErrors.seats = 'Please select at least one seat from the cinema layout.';
-    }
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  const handleInputChange = (field, value) => {
-    updateCustomerInfo(field, value);
-    // Clear field-specific error as user types
-    if (errors[field]) {
-      setErrors((prev) => ({ ...prev, [field]: undefined }));
-    }
-  };
+  const handleInputChange = useCallback(
+    (field, value) => {
+      updateCustomerInfo(field, value);
+      setSubmitError('');
+      setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+    },
+    [updateCustomerInfo]
+  );
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (submissionLockRef.current || isSubmitting || confirmedBooking) return;
 
-    if (!validateForm()) {
-      // Scroll to the first error or show banner
+    const validationErrors = validateBookingForm({
+      fullName: customerInfo.fullName,
+      email: customerInfo.email,
+      phone: customerInfo.phone,
+      date: selectedDate,
+      showtime: selectedShowtime,
+      selectedSeats,
+      todayStr,
+    });
+
+    const seatCheck = validateSeatSelection(selectedSeats, bookedSeats);
+    if (!seatCheck.valid && !validationErrors.seats) {
+      validationErrors.seats = seatCheck.error;
+    }
+
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
+      if (validationErrors.fullName) {
+        nameInputRef.current?.focus();
+      }
       return;
     }
 
+    submissionLockRef.current = true;
     setIsSubmitting(true);
-
-    // Generate unique booking reference (e.g. CB-849201)
-    const randomDigits = Math.floor(100000 + Math.random() * 900000);
-    const bookingReference = `CB-${randomDigits}`;
-    const bookingId = `booking_${Date.now()}`;
+    setSubmitError('');
 
     const newBooking = {
-      id: bookingId,
-      reference: bookingReference,
+      id: `booking_${Date.now()}`,
+      reference: generateBookingReference(),
       movieId: movie.id,
       movieTitle: movie.title,
       moviePoster: movie.image,
@@ -127,18 +109,16 @@ function BookingForm({ movie }) {
       customer: {
         name: customerInfo.fullName.trim(),
         email: customerInfo.email.trim(),
-        phone: customerInfo.phone.trim(),
+        phone: normalizeIndianPhone(customerInfo.phone),
       },
       status: 'CONFIRMED',
       createdAt: new Date().toISOString(),
     };
 
-    // Dispatch to Redux store (which auto-persists to localStorage)
     dispatch(addBooking(newBooking));
-
-    // Show success confirmation card
     setConfirmedBooking(newBooking);
     setIsSubmitting(false);
+    submissionLockRef.current = false;
   };
 
   const handleDone = () => {
@@ -146,17 +126,17 @@ function BookingForm({ movie }) {
     navigate('/my-bookings');
   };
 
-  // If booking is successfully confirmed, show the Confirmation Ticket Card
   if (confirmedBooking) {
     return (
-      <div className="booking-confirmed-card">
+      <div className="booking-confirmed-card" role="status" aria-live="polite">
         <div className="confirmed-badge">
           <span className="check-icon">✓</span>
           <h2>Booking Confirmed!</h2>
         </div>
 
         <p className="confirmation-sub">
-          Your tickets have been reserved successfully. A confirmation email has been dispatched to <strong>{confirmedBooking.customer.email}</strong>.
+          Your seats have been reserved in CineBook. Reservation details are recorded for{' '}
+          <strong>{confirmedBooking.customer.email}</strong> (no real payment was charged).
         </p>
 
         <div className="ticket-summary-box">
@@ -174,8 +154,10 @@ function BookingForm({ movie }) {
               <span className="value">{confirmedBooking.movieTitle}</span>
             </div>
             <div className="ticket-detail">
-              <span className="label">Date & Time</span>
-              <span className="value">{confirmedBooking.date} • {confirmedBooking.showtime}</span>
+              <span className="label">Date &amp; Time</span>
+              <span className="value">
+                {confirmedBooking.date} • {confirmedBooking.showtime}
+              </span>
             </div>
             <div className="ticket-detail">
               <span className="label">Seats ({confirmedBooking.seatCount})</span>
@@ -190,17 +172,18 @@ function BookingForm({ movie }) {
               <span className="value">{confirmedBooking.customer.phone}</span>
             </div>
             <div className="ticket-detail">
-              <span className="label">Total Paid</span>
+              <span className="label">Estimated Total</span>
               <span className="value price-highlight">₹{confirmedBooking.totalAmount}</span>
             </div>
           </div>
         </div>
 
         <div className="confirmed-actions">
-          <button className="btn-primary" onClick={handleDone}>
+          <button type="button" className="btn-primary" onClick={handleDone}>
             Go to My Bookings
           </button>
           <button
+            type="button"
             className="btn-secondary"
             onClick={() => {
               resetBooking();
@@ -216,9 +199,8 @@ function BookingForm({ movie }) {
 
   return (
     <form className="booking-form" onSubmit={handleSubmit} noValidate>
-      {/* Date and Showtime Picker */}
       <div className="form-section">
-        <h3 className="section-title">1. Show Date & Time</h3>
+        <h3 className="section-title">1. Show Date &amp; Time</h3>
 
         <div className="form-row">
           <div className="form-group flex-1">
@@ -233,24 +215,29 @@ function BookingForm({ movie }) {
               value={selectedDate}
               onChange={(e) => {
                 setSelectedDate(e.target.value);
-                if (errors.date) setErrors((prev) => ({ ...prev, date: undefined }));
+                setErrors((prev) => ({ ...prev, date: undefined }));
               }}
             />
-            {errors.date && <span className="error-message">{errors.date}</span>}
+            {errors.date && (
+              <span className="error-message" role="alert">
+                {errors.date}
+              </span>
+            )}
           </div>
 
           <div className="form-group flex-2">
-            <label className="form-label">Select Showtime *</label>
-            <div className="showtimes-chips">
+            <span className="form-label">Select Showtime *</span>
+            <div className="showtimes-chips" role="group" aria-label="Showtime options">
               {movie.showtimes && movie.showtimes.length > 0 ? (
                 movie.showtimes.map((time) => (
                   <button
                     key={time}
                     type="button"
+                    aria-pressed={selectedShowtime === time}
                     className={`time-chip ${selectedShowtime === time ? 'active' : ''}`}
                     onClick={() => {
                       setSelectedShowtime(time);
-                      if (errors.showtime) setErrors((prev) => ({ ...prev, showtime: undefined }));
+                      setErrors((prev) => ({ ...prev, showtime: undefined }));
                     }}
                   >
                     {time}
@@ -260,19 +247,21 @@ function BookingForm({ movie }) {
                 <span className="no-shows">No showtimes available</span>
               )}
             </div>
-            {errors.showtime && <span className="error-message">{errors.showtime}</span>}
+            {errors.showtime && (
+              <span className="error-message" role="alert">
+                {errors.showtime}
+              </span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Seats Error Display if any */}
-      {errors.seats && (
+      {(errors.seats || submitError) && (
         <div className="alert-box error" role="alert">
-          ⚠️ {errors.seats}
+          ⚠️ {errors.seats || submitError}
         </div>
       )}
 
-      {/* Customer Information Section */}
       <div className="form-section">
         <h3 className="section-title">2. Customer Details</h3>
 
@@ -281,14 +270,20 @@ function BookingForm({ movie }) {
             Full Name *
           </label>
           <input
+            ref={nameInputRef}
             id="customer-name"
             type="text"
             className={`form-input ${errors.fullName ? 'has-error' : ''}`}
-            placeholder="e.g. John Doe"
+            placeholder="e.g. Aarav Sharma"
             value={customerInfo.fullName}
             onChange={(e) => handleInputChange('fullName', e.target.value)}
+            aria-invalid={Boolean(errors.fullName)}
           />
-          {errors.fullName && <span className="error-message">{errors.fullName}</span>}
+          {errors.fullName && (
+            <span className="error-message" role="alert">
+              {errors.fullName}
+            </span>
+          )}
         </div>
 
         <div className="form-row">
@@ -300,32 +295,41 @@ function BookingForm({ movie }) {
               id="customer-email"
               type="email"
               className={`form-input ${errors.email ? 'has-error' : ''}`}
-              placeholder="e.g. john@example.com"
+              placeholder="e.g. aarav@example.com"
               value={customerInfo.email}
               onChange={(e) => handleInputChange('email', e.target.value)}
+              aria-invalid={Boolean(errors.email)}
             />
-            {errors.email && <span className="error-message">{errors.email}</span>}
+            {errors.email && (
+              <span className="error-message" role="alert">
+                {errors.email}
+              </span>
+            )}
           </div>
 
           <div className="form-group flex-1">
             <label htmlFor="customer-phone" className="form-label">
-              Phone Number (10 digits) *
+              Indian Mobile Number (10 digits) *
             </label>
             <input
               id="customer-phone"
               type="tel"
               className={`form-input ${errors.phone ? 'has-error' : ''}`}
               placeholder="e.g. 9876543210"
-              maxLength={10}
+              maxLength={13}
               value={customerInfo.phone}
               onChange={(e) => handleInputChange('phone', e.target.value)}
+              aria-invalid={Boolean(errors.phone)}
             />
-            {errors.phone && <span className="error-message">{errors.phone}</span>}
+            {errors.phone && (
+              <span className="error-message" role="alert">
+                {errors.phone}
+              </span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Order Summary & Pricing Breakdown */}
       <div className="order-summary-box">
         <h3 className="summary-heading">Order Summary</h3>
 
@@ -336,7 +340,9 @@ function BookingForm({ movie }) {
 
         <div className="summary-row">
           <span>Showtime</span>
-          <span>{selectedDate} at {selectedShowtime || 'Not selected'}</span>
+          <span>
+            {selectedDate} at {selectedShowtime || 'Not selected'}
+          </span>
         </div>
 
         <div className="summary-row">
@@ -362,13 +368,12 @@ function BookingForm({ movie }) {
         </div>
       </div>
 
-      {/* Form Submission */}
       <button
         type="submit"
         className="submit-booking-btn"
         disabled={isSubmitting || selectedSeats.length === 0}
       >
-        {isSubmitting ? 'Confirming...' : `Confirm & Pay ₹${pricing.totalAmount}`}
+        {isSubmitting ? 'Confirming Reservation...' : `Confirm Booking • ₹${pricing.totalAmount}`}
       </button>
 
       {selectedSeats.length === 0 && (

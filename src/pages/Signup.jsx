@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { validateSignupForm, normalizeIndianPhone } from '../utils/validation';
 import './Login.css';
 
 function Signup() {
@@ -11,46 +12,69 @@ function Signup() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
 
   const handleSignup = (e) => {
     e.preventDefault();
-    if (!fullName || !email || !password) {
-      setError('Please fill in all required fields.');
+    if (submitLockRef.current || isSubmitting) return;
+
+    const validationErrors = validateSignupForm({ fullName, email, phone, password });
+    if (Object.keys(validationErrors).length > 0) {
+      setErrors(validationErrors);
       return;
     }
+
+    submitLockRef.current = true;
+    setIsSubmitting(true);
 
     login({
       name: fullName.trim(),
       email: email.trim(),
-      phone: phone.trim() || '9876543210',
+      phone: normalizeIndianPhone(phone),
     });
 
-    navigate('/movies');
+    setIsSubmitting(false);
+    submitLockRef.current = false;
+    navigate('/movies', { replace: true });
   };
 
   return (
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-header">
-          <span className="auth-logo-icon">🎟️</span>
+          <span className="auth-logo-icon" aria-hidden="true">
+            🎟️
+          </span>
           <h1>Join CineBook</h1>
-          <p>Create an account to book movie tickets and save favourites.</p>
+          <p>Create a demo profile to book movie tickets and save favourites.</p>
         </div>
 
-        {error && <div className="auth-error-banner">{error}</div>}
+        <div className="auth-info-banner" role="note">
+          ℹ️ Frontend demo registration — details are stored locally in your browser only.
+        </div>
 
-        <form onSubmit={handleSignup} className="auth-form">
+        <form onSubmit={handleSignup} className="auth-form" noValidate>
           <div className="auth-group">
             <label htmlFor="signup-name">Full Name *</label>
             <input
               id="signup-name"
               type="text"
-              placeholder="e.g. Alex Johnson"
+              placeholder="e.g. Priya Verma"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
+              className={errors.fullName ? 'has-error' : ''}
+              aria-invalid={Boolean(errors.fullName)}
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setErrors((prev) => ({ ...prev, fullName: undefined }));
+              }}
             />
+            {errors.fullName && (
+              <span className="field-error" role="alert">
+                {errors.fullName}
+              </span>
+            )}
           </div>
 
           <div className="auth-group">
@@ -58,23 +82,42 @@ function Signup() {
             <input
               id="signup-email"
               type="email"
-              placeholder="e.g. alex@example.com"
+              placeholder="e.g. priya@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
+              className={errors.email ? 'has-error' : ''}
+              aria-invalid={Boolean(errors.email)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setErrors((prev) => ({ ...prev, email: undefined }));
+              }}
             />
+            {errors.email && (
+              <span className="field-error" role="alert">
+                {errors.email}
+              </span>
+            )}
           </div>
 
           <div className="auth-group">
-            <label htmlFor="signup-phone">Phone Number (10 digits)</label>
+            <label htmlFor="signup-phone">Indian Mobile Number (10 digits) *</label>
             <input
               id="signup-phone"
               type="tel"
               placeholder="e.g. 9876543210"
-              maxLength={10}
+              maxLength={13}
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              className={errors.phone ? 'has-error' : ''}
+              aria-invalid={Boolean(errors.phone)}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setErrors((prev) => ({ ...prev, phone: undefined }));
+              }}
             />
+            {errors.phone && (
+              <span className="field-error" role="alert">
+                {errors.phone}
+              </span>
+            )}
           </div>
 
           <div className="auth-group">
@@ -82,15 +125,24 @@ function Signup() {
             <input
               id="signup-password"
               type="password"
-              placeholder="••••••••"
+              placeholder="Min 6 chars with a letter & number"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
+              className={errors.password ? 'has-error' : ''}
+              aria-invalid={Boolean(errors.password)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrors((prev) => ({ ...prev, password: undefined }));
+              }}
             />
+            {errors.password && (
+              <span className="field-error" role="alert">
+                {errors.password}
+              </span>
+            )}
           </div>
 
-          <button type="submit" className="auth-submit-btn">
-            Create Account
+          <button type="submit" className="auth-submit-btn" disabled={isSubmitting}>
+            {isSubmitting ? 'Creating Account...' : 'Create Account'}
           </button>
         </form>
 

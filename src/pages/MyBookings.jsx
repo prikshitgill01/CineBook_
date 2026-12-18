@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectAllBookings, cancelBooking } from '../store/bookingSlice';
@@ -7,91 +7,125 @@ import './MyBookings.css';
 function MyBookings() {
   const dispatch = useDispatch();
   const bookings = useSelector(selectAllBookings);
-  const [filterTab, setFilterTab] = useState('ALL'); // 'ALL' | 'CONFIRMED' | 'CANCELLED'
-  const [cancellingId, setCancellingId] = useState(null);
+  const [filterTab, setFilterTab] = useState('ALL');
+  const [confirmingCancelId, setConfirmingCancelId] = useState(null);
+  const [feedbackMessage, setFeedbackMessage] = useState('');
 
-  // Filter bookings according to active tab
-  const filteredBookings = bookings.filter((b) => {
-    if (filterTab === 'ALL') return true;
-    return b.status === filterTab;
-  });
+  const counts = useMemo(() => {
+    const confirmed = bookings.filter((b) => b.status === 'CONFIRMED').length;
+    const cancelled = bookings.filter((b) => b.status === 'CANCELLED').length;
+    return { total: bookings.length, confirmed, cancelled };
+  }, [bookings]);
 
-  const handleCancelClick = (booking) => {
-    const isConfirmed = window.confirm(
-      `Are you sure you want to cancel booking ${booking.reference} for "${booking.movieTitle}"?\n\nYour booked seats (${booking.seats.join(', ')}) will be released immediately.`
-    );
+  const filteredBookings = useMemo(() => {
+    if (filterTab === 'ALL') return bookings;
+    return bookings.filter((b) => b.status === filterTab);
+  }, [bookings, filterTab]);
 
-    if (isConfirmed) {
-      setCancellingId(booking.id);
+  const handleConfirmCancel = useCallback(
+    (booking) => {
       dispatch(cancelBooking(booking.id));
-      setTimeout(() => {
-        setCancellingId(null);
-      }, 300);
-    }
-  };
+      setConfirmingCancelId(null);
+      setFeedbackMessage(
+        `Booking ${booking.reference} cancelled. Seats (${booking.seats.join(', ')}) have been released.`
+      );
+    },
+    [dispatch]
+  );
 
   return (
     <div className="my-bookings-page">
       <div className="bookings-container">
-        {/* Page Header */}
         <div className="bookings-header">
           <div>
             <h1>🎟️ My Cinema Bookings</h1>
             <p>Review your active e-tickets, show details, or manage cancellations.</p>
           </div>
 
-          {/* Filter Tabs */}
-          <div className="filter-tabs" role="tablist">
+          <div className="filter-tabs" role="tablist" aria-label="Booking status filter">
             <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'ALL'}
               className={`tab-btn ${filterTab === 'ALL' ? 'active' : ''}`}
               onClick={() => setFilterTab('ALL')}
             >
-              All ({bookings.length})
+              All ({counts.total})
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'CONFIRMED'}
               className={`tab-btn ${filterTab === 'CONFIRMED' ? 'active' : ''}`}
               onClick={() => setFilterTab('CONFIRMED')}
             >
-              Confirmed ({bookings.filter((b) => b.status === 'CONFIRMED').length})
+              Confirmed ({counts.confirmed})
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={filterTab === 'CANCELLED'}
               className={`tab-btn ${filterTab === 'CANCELLED' ? 'active' : ''}`}
               onClick={() => setFilterTab('CANCELLED')}
             >
-              Cancelled ({bookings.filter((b) => b.status === 'CANCELLED').length})
+              Cancelled ({counts.cancelled})
             </button>
           </div>
         </div>
 
-        {/* Bookings List or Empty State */}
+        {feedbackMessage && (
+          <div className="booking-status-banner" role="status" aria-live="polite">
+            <span>✅ {feedbackMessage}</span>
+            <button
+              type="button"
+              className="dismiss-banner-btn"
+              onClick={() => setFeedbackMessage('')}
+              aria-label="Dismiss message"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {filteredBookings.length === 0 ? (
           <div className="empty-bookings-box">
-            <span className="empty-ticket-icon">🎟️</span>
+            <span className="empty-ticket-icon" aria-hidden="true">
+              🎟️
+            </span>
             <h3>No {filterTab !== 'ALL' ? filterTab.toLowerCase() : ''} bookings found</h3>
-            <p>You don't have any bookings in this section yet. Discover exciting movies now!</p>
+            <p>
+              You don&apos;t have any bookings in this section yet. Discover live movies and reserve
+              your seats!
+            </p>
             <Link to="/movies" className="browse-movies-cta">
-              Browse Movies & Book Now
+              Browse Movies &amp; Book Now
             </Link>
           </div>
         ) : (
           <div className="tickets-grid">
             {filteredBookings.map((b) => {
               const isCancelled = b.status === 'CANCELLED';
+              const isConfirming = confirmingCancelId === b.id;
+
               return (
-                <div
+                <article
                   key={b.id || b.reference}
                   className={`ticket-card ${isCancelled ? 'ticket-cancelled' : ''}`}
                 >
-                  {/* Left Ticket Stub (Poster + Quick Meta) */}
                   <div className="ticket-stub">
-                    <img src={b.moviePoster} alt={b.movieTitle} className="ticket-poster" />
+                    {b.moviePoster ? (
+                      <img src={b.moviePoster} alt={b.movieTitle} className="ticket-poster" />
+                    ) : (
+                      <div className="ticket-poster-placeholder" aria-hidden="true">
+                        🎬
+                      </div>
+                    )}
                     <div className="stub-info">
-                      <span className="stub-genre">{b.genre}</span>
-                      <span className="stub-lang">{b.language}</span>
+                      <span className="stub-genre">{b.genre || 'Cinema'}</span>
+                      <span className="stub-lang">{b.language || 'English'}</span>
                     </div>
                   </div>
 
-                  {/* Main Ticket Body */}
                   <div className="ticket-body">
                     <div className="ticket-top-row">
                       <div>
@@ -105,7 +139,7 @@ function MyBookings() {
 
                     <div className="ticket-info-grid">
                       <div className="info-cell">
-                        <span className="label">Date & Showtime</span>
+                        <span className="label">Date &amp; Showtime</span>
                         <span className="val highlight-date">
                           📅 {b.date} • 🕒 {b.showtime}
                         </span>
@@ -126,35 +160,55 @@ function MyBookings() {
                       </div>
 
                       <div className="info-cell">
-                        <span className="label">Total Paid</span>
+                        <span className="label">Estimated Total</span>
                         <span className="val highlight-price">₹{b.totalAmount}</span>
                       </div>
                     </div>
 
-                    {/* Ticket Footer Row */}
                     <div className="ticket-footer-row">
                       <span className="booked-timestamp">
                         Booked on {new Date(b.createdAt).toLocaleDateString()} at{' '}
-                        {new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {new Date(b.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
                       </span>
 
                       {!isCancelled ? (
-                        <button
-                          className="cancel-booking-btn"
-                          disabled={cancellingId === b.id}
-                          onClick={() => handleCancelClick(b)}
-                          title="Cancel this booking and release seats"
-                        >
-                          Cancel Booking
-                        </button>
+                        isConfirming ? (
+                          <div className="inline-cancel-confirm" role="group" aria-label="Confirm cancellation">
+                            <span className="confirm-prompt">Release seats?</span>
+                            <button
+                              type="button"
+                              className="confirm-yes-btn"
+                              onClick={() => handleConfirmCancel(b)}
+                            >
+                              Confirm Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="confirm-no-btn"
+                              onClick={() => setConfirmingCancelId(null)}
+                            >
+                              Keep Ticket
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="cancel-booking-btn"
+                            onClick={() => setConfirmingCancelId(b.id)}
+                            title="Cancel this booking and release seats"
+                          >
+                            Cancel Booking
+                          </button>
+                        )
                       ) : (
-                        <span className="cancelled-note">
-                          Seats released to cinema
-                        </span>
+                        <span className="cancelled-note">Seats released to cinema</span>
                       )}
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -165,4 +219,3 @@ function MyBookings() {
 }
 
 export default MyBookings;
-

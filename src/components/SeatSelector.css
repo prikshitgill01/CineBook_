@@ -122,6 +122,18 @@
   text-decoration: line-through;
 }
 
+.seat-limit-alert {
+  background-color: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fcd34d;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
 /* Legend */
 .seat-legend {
   display: flex;
